@@ -842,24 +842,38 @@ document.getElementById('rate-display').textContent = '≈ ' + eurMdl.toFixed(2)
 
 
 // ── SUPABASE ───────────────────────────────────────────────────────
-const SB_URL = "https://nujljkuagcxocgozhzjg.supabase.co";
-const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im51amxqa3VhZ2N4b2Nnb3poempnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAxMzE0MjEsImV4cCI6MjA5NTcwNzQyMX0.R49KkOTEd4x4yDYSHvDxVEFotuYbBx32OSRJfFRFeb4";
-
+// Данные идут через защищённый сервер (tma-api): вход по Telegram, ключей в приложении нет.
+const TMA_API = "https://zsrddmgiefmuwvcobkin.supabase.co/functions/v1/tma-api";
+let ME = null;
+async function api(action, body) {
+  const res = await fetch(TMA_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-tg-init': (tg && tg.initData) || '' }, body: JSON.stringify(Object.assign({ action: action }, body || {})) });
+  const j = await res.json().catch(() => ({ error: 'net' }));
+  if (!res.ok || j.error) { if (j.error === 'no_access' || j.error === 'no_telegram' || j.error === 'bad_signature') showNoAccess(j); const e = new Error(j.error || 'net'); e.payload = j; throw e; }
+  return j.data;
+}
+function showNoAccess(j) {
+  if (document.getElementById('no-access')) return;
+  const d = document.createElement('div'); d.id = 'no-access';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0d0f14;color:#fff;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font:16px system-ui';
+  d.innerHTML = j && j.error === 'no_access'
+    ? '<div><div style="font-size:42px">🔐</div><h2>Нет доступа</h2><p>Запрос отправлен владельцу. Как только он подтвердит — откройте приложение снова.</p><p style="opacity:.6">Ваш ID: ' + (j.id || '') + '</p></div>'
+    : '<div><div style="font-size:42px">📱</div><h2>Откройте через Telegram</h2><p>Приложение работает только из бота @Tmacarbooking_bot (кнопка меню).</p></div>';
+  document.body.appendChild(d);
+}
+// Совместимость со старым кодом: те же вызовы sbFetch, но через сервер
 async function sbFetch(path, method, body) {
   method = method || 'GET';
-  const opts = {
-    method: method,
-    headers: {
-      'apikey': SB_KEY,
-      'Authorization': 'Bearer ' + SB_KEY,
-      'Content-Type': 'application/json',
-      'Prefer': method === 'POST' ? 'return=minimal' : ''
-    }
-  };
-  if (body) opts.body = JSON.stringify(body);
-  const res = await fetch(SB_URL + '/rest/v1/' + path, opts);
-  if (method === 'GET') return await res.json();
-  return res.ok;
+  const idm = /id=eq\.(\d+)/.exec(path);
+  if (path.startsWith('bookings')) {
+    if (method === 'GET') return await api('list');
+    if (method === 'DELETE') { await api('delete', { id: idm && idm[1] }); return true; }
+    await api('save', { row: body }); return true;
+  }
+  if (path.startsWith('calc_settings')) {
+    const d = await api('settings_get');
+    return d ? [{ data: d }] : [];
+  }
+  throw new Error('unknown path ' + path);
 }
 
 function recordToRow(r) {
@@ -1006,7 +1020,7 @@ function goTab(tab) {
   if (tab === 'archive') renderArchive();
   if (tab === 'calc') ccInit();
   if (tab === 'report') {
-    if (!reportUnlocked) { showPasswordModal(); return; }
+    if (!reportUnlocked) { toast('🔐 Отчёт доступен только владельцу', '#f7904f'); return; }
     renderReport();
   }
 }
@@ -1463,26 +1477,13 @@ function calPrev(){calDate.setMonth(calDate.getMonth()-1);renderCalendar();}
 function calNext(){calDate.setMonth(calDate.getMonth()+1);renderCalendar();}
 
 // ── TELEGRAM ───────────────────────────────────────────────────────
-const TG_TOKEN = "8944074563:AAHbb4iWtedx7e6zIhWHp69cUdmsKmAAYTo";
-const TG_CHAT  = "-1004240377206";
-
-
-
 async function sendTG(r) {
-  const rate = r.rate || eurMdl;
-  let text = r.type==='transfer'
-    ? `🚗 ТРАНСФЕР\n👤 ${r.name}\n📞 ${r.phone}\n📅 ${displayDate(r.date)} ${r.time}\n📍 ${r.from} → ${r.to}${r.people?'\n👥 '+r.people+' чел.':''}${r.price?'\n💶 '+r.price+' € ('+( Number(r.price)*rate).toFixed(0)+' Lei)':''}${r.notes?'\n📝 '+r.notes:''}`
-    : `🏔️ ЭКСКУРСИЯ\n👤 ${r.name}\n📞 ${r.phone}\n📅 ${displayDate(r.date)} ${r.time}\n🗺️ ${r.tour}${r.pickup?'\n📍 '+r.pickup:''}${r.people?'\n👥 '+r.people+' чел.':''}${r.price?'\n💶 '+r.price+' €':''}${r.cost?'\n📉 Затраты: '+r.cost+' Lei':''}${r.price&&r.cost?'\n✅ Прибыль: '+(Number(r.price)*rate-Number(r.cost)).toFixed(0)+' Lei':''}${r.notes?'\n📝 '+r.notes:''}`;
-  try {
-    await fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({chat_id: TG_CHAT, text})
-    });
-  } catch(e) { console.log('TG error', e); }
+  // Сообщение в группу и уведомление сотрудникам отправляет сервер
+  try { await api('notify', { row: recordToRow(r) }); } catch(e) { console.log('notify error', e); }
 }
 
 // ── PASSWORD ───────────────────────────────────────────────────────
-const REPORT_PWD = "1991";
+// Отчёт и настройки — только для владельца (роль проверяет сервер)
 function showPasswordModal() {
   document.getElementById('pass-overlay').classList.add('open');
   document.getElementById('pass-input').value = '';
@@ -1491,7 +1492,7 @@ function showPasswordModal() {
 }
 function checkPassword() {
   const val = document.getElementById('pass-input').value;
-  if (val === REPORT_PWD) {
+  if (ME && ME.role === 'owner') {
     reportUnlocked = true;
     document.getElementById('pass-overlay').classList.remove('open');
     goTab('report');
@@ -1633,24 +1634,7 @@ function closePhoneModal(e) {
 }
 
 // ── NOTIFY ALL ─────────────────────────────────────────────────────
-async function notifyAll(r) {
-  try {
-    const users = JSON.parse(localStorage.getItem('bk_known_users') || '[]');
-    const myId = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : null;
-    const short = r.type === 'transfer'
-      ? '🚗 Новый трансфер: ' + r.name + ' · ' + displayDate(r.date) + ' ' + r.time
-      : '🏔️ Новая экскурсия: ' + r.name + ' · ' + displayDate(r.date) + ' ' + r.time + ' · ' + r.tour;
-    for (const uid of users) {
-      if (uid == myId) continue;
-      try {
-        await fetch('https://api.telegram.org/bot' + TG_TOKEN + '/sendMessage', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({chat_id: uid, text: short})
-        });
-      } catch(e) {}
-    }
-  } catch(e) {}
-}
+async function notifyAll(r) { /* теперь делает сервер в sendTG */ }
 function registerUser() {
   try {
     const uid = tg && tg.initDataUnsafe && tg.initDataUnsafe.user ? tg.initDataUnsafe.user.id : null;
@@ -1695,6 +1679,7 @@ setInterval(async () => {
 }, 30000);
 
 try { registerUser(); } catch(e) {}
+api('me').then(m => { ME = m; if (m.role === 'owner') reportUnlocked = true; }).catch(() => {});
 try { renderList('transfer'); } catch(e) {}
 try {
   syncFromSupabase().then(() => {
@@ -1885,7 +1870,7 @@ function ccAddToApp(){
   goTab('excursions');
 }
 function ccUnlock(){
-  if(ccEl('cc-pwd').value!==REPORT_PWD) return toast('Неверный пароль','#f74f6f');
+  if(!(ME && ME.role==='owner')) return toast('Только для владельца','#f74f6f');
   reportUnlocked=true; ccShowSettings();
 }
 function ccShowSettings(){
@@ -1899,8 +1884,8 @@ async function ccSaveSettings(){
   data.tours={}; CC_TOURS.filter(t=>!t.transfer).forEach(t=>{const b=document.querySelector(`[data-tb="${t.id}"]`),q=document.querySelector(`[data-tp="${t.id}"]`); if(b&&q&&(+b.value!==t.B||+q.value!==t.PP)) data.tours[t.id]={B:+b.value,PP:+q.value};});
   CC=Object.assign({},CC_DEFAULTS,data); ccEl('cc-local').value=CC.local; ccCalc();
   try{
-    const res=await fetch(SB_URL+'/rest/v1/calc_settings',{method:'POST',headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:'main',data,updated_at:new Date().toISOString()})});
-    if(res.ok){toast('💾 Сохранено для всех');ccEl('cc-setinfo').textContent='';}
+    let okSave=true; try{ await api('settings_set',{data}); }catch(e){ okSave=false; }
+    if(okSave){toast('💾 Сохранено для всех');ccEl('cc-setinfo').textContent='';}
     else {toast('Не сохранилось в базу — нужен SQL','#f74f6f');ccEl('cc-setinfo').textContent='Сохранено только на этом устройстве до перезапуска. Запусти SQL для calc_settings.';}
   }catch(e){toast('Нет связи','#f74f6f');}
 }
