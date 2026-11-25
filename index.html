@@ -842,8 +842,8 @@ document.getElementById('rate-display').textContent = '≈ ' + eurMdl.toFixed(2)
 
 
 // ── SUPABASE ───────────────────────────────────────────────────────
-const SB_URL = "https://nujljkuagcxocgozhzjg.supabase.co";
-const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im51amxqa3VhZ2N4b2Nnb3poempnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAxMzE0MjEsImV4cCI6MjA5NTcwNzQyMX0.R49KkOTEd4x4yDYSHvDxVEFotuYbBx32OSRJfFRFeb4";
+const SB_URL = "https://zsrddmgiefmuwvcobkin.supabase.co";
+const SB_KEY = "sb_publishable_HymOoJdWXZIyCsmeDX0-SQ_YqE10tPq";
 
 async function sbFetch(path, method, body) {
   method = method || 'GET';
@@ -910,7 +910,7 @@ function rowToRecord(row) {
 
 async function syncFromSupabase() {
   try {
-    const rows = await sbFetch('bookings?select=*&order=id.asc');
+    const rows = await sbFetch('tm_bookings?select=*&order=id.asc');
     if (Array.isArray(rows)) {
       // Merge: prefer local done=true over server done=false
       const serverMap = {};
@@ -942,15 +942,15 @@ async function syncFromSupabase() {
 }
 
 async function pushToSupabase(r) {
-  try { await sbFetch('bookings', 'POST', recordToRow(r)); } catch(e) { console.log('Push error', e); }
+  try { await sbFetch('tm_bookings', 'POST', recordToRow(r)); } catch(e) { console.log('Push error', e); }
 }
 
 async function updateInSupabase(r) {
-  try { await sbFetch('bookings?id=eq.' + r.id, 'PATCH', recordToRow(r)); } catch(e) { console.log('Update error', e); }
+  try { await sbFetch('tm_bookings?id=eq.' + r.id, 'PATCH', recordToRow(r)); } catch(e) { console.log('Update error', e); }
 }
 
 async function deleteFromSupabase(id) {
-  try { await sbFetch('bookings?id=eq.' + id, 'DELETE'); } catch(e) { console.log('Delete error', e); }
+  try { await sbFetch('tm_bookings?id=eq.' + id, 'DELETE'); } catch(e) { console.log('Delete error', e); }
 }
 
 function save() { localStorage.setItem('bk_records', JSON.stringify(records)); }
@@ -1519,7 +1519,7 @@ async function uploadAllToCloud() {
   // Get existing IDs from Supabase
   let existingIds = new Set();
   try {
-    const rows = await sbFetch('bookings?select=id');
+    const rows = await sbFetch('tm_bookings?select=id');
     if (Array.isArray(rows)) rows.forEach(r => existingIds.add(String(r.id)));
   } catch(e) {}
   
@@ -1545,7 +1545,7 @@ async function uploadAllToCloud() {
 // Check if local has more than cloud
 async function checkSyncNeeded() {
   try {
-    const rows = await sbFetch('bookings?select=id');
+    const rows = await sbFetch('tm_bookings?select=id');
     if (!Array.isArray(rows)) return;
     const cloudIds = new Set(rows.map(r => String(r.id)));
     const missing = records.filter(r => !cloudIds.has(String(r.id)));
@@ -1576,7 +1576,7 @@ async function forceReload() {
   const btn = document.querySelector('[onclick="forceReload()"]');
   if (btn) btn.textContent = '⏳';
   try {
-    const rows = await sbFetch('bookings?select=*&order=id.asc');
+    const rows = await sbFetch('tm_bookings?select=*&order=id.asc');
     if (Array.isArray(rows) && rows.length > 0) {
       records = rows.map(rowToRecord);
       localStorage.setItem('bk_records', JSON.stringify(records));
@@ -1735,7 +1735,7 @@ const ccPeople=()=>ccN('cc-pax')+(+ccEl('cc-guide').value?1:0);
 
 async function ccLoadSettings(){
   try{
-    const rows=await sbFetch('calc_settings?id=eq.main&select=data');
+    const rows=await sbFetch('tm_calc_settings?id=eq.main&select=data');
     if(Array.isArray(rows)&&rows[0]&&rows[0].data){CC=Object.assign({},CC_DEFAULTS,rows[0].data);ccEl('cc-setinfo').textContent='';}
     else if(!Array.isArray(rows)) ccEl('cc-setinfo').textContent='Общие настройки ещё не подключены (нужен SQL) — используются стандартные.';
   }catch(e){}
@@ -1899,7 +1899,7 @@ async function ccSaveSettings(){
   data.tours={}; CC_TOURS.filter(t=>!t.transfer).forEach(t=>{const b=document.querySelector(`[data-tb="${t.id}"]`),q=document.querySelector(`[data-tp="${t.id}"]`); if(b&&q&&(+b.value!==t.B||+q.value!==t.PP)) data.tours[t.id]={B:+b.value,PP:+q.value};});
   CC=Object.assign({},CC_DEFAULTS,data); ccEl('cc-local').value=CC.local; ccCalc();
   try{
-    const res=await fetch(SB_URL+'/rest/v1/calc_settings',{method:'POST',headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:'main',data,updated_at:new Date().toISOString()})});
+    const res=await fetch(SB_URL+'/rest/v1/tm_calc_settings',{method:'POST',headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY,'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id:'main',data,updated_at:new Date().toISOString()})});
     if(res.ok){toast('💾 Сохранено для всех');ccEl('cc-setinfo').textContent='';}
     else {toast('Не сохранилось в базу — нужен SQL','#f74f6f');ccEl('cc-setinfo').textContent='Сохранено только на этом устройстве до перезапуска. Запусти SQL для calc_settings.';}
   }catch(e){toast('Нет связи','#f74f6f');}
