@@ -200,6 +200,9 @@ textarea { resize: none; height: 72px; }
 .stat-label { font-size: 11px; color: var(--muted); }
 
 /* MODAL */
+.pick-row{display:flex;flex-wrap:wrap;gap:6px}
+.pick-btn{padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:transparent;color:var(--text,#fff);font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer}
+.pick-btn.on{background:linear-gradient(135deg,#4fcf8e,#38b2ac);color:#0f0f12;border-color:transparent}
 .modal-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 500;
   display: none; align-items: flex-end; justify-content: center;
@@ -777,7 +780,16 @@ div[style*="background: rgb(79"] { display: none !important; }
   <div class="modal" style="text-align:center">
     <div style="font-size:36px;margin-bottom:12px">✅</div>
     <div class="modal-title" style="display:block;margin-bottom:8px">Отметить выполненным?</div>
-    <div id="confirm-name" style="font-size:13px;color:var(--muted);margin-bottom:24px"></div>
+    <div id="confirm-name" style="font-size:13px;color:var(--muted);margin-bottom:16px"></div>
+    <div style="text-align:left;margin-bottom:16px">
+      <div style="font-size:11px;color:var(--muted);font-weight:700;margin-bottom:6px">🚗 КТО ВЫПОЛНИЛ</div>
+      <div class="pick-row" id="pick-driver"></div>
+      <input id="pick-driver-other" placeholder="Имя водителя" style="display:none;margin-top:6px">
+      <div style="font-size:11px;color:var(--muted);font-weight:700;margin:12px 0 6px">🚙 НА КАКОЙ МАШИНЕ</div>
+      <div class="pick-row" id="pick-car"></div>
+      <input id="pick-car-other" placeholder="Какая машина" style="display:none;margin-top:6px">
+      <div id="pick-err" style="color:var(--red);font-size:12px;margin-top:8px;display:none">Выберите водителя и машину</div>
+    </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <button onclick="closeConfirmDirect()" style="padding:13px;border:1px solid var(--border);border-radius:12px;background:transparent;color:var(--muted);font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;">Отмена</button>
       <button id="confirm-yes-btn" onclick="" style="padding:13px;border:none;border-radius:12px;background:linear-gradient(135deg,#4fcf8e,#38b2ac);color:#0f0f12;font-family:'Unbounded',sans-serif;font-size:11px;font-weight:700;cursor:pointer;">✓ Да, выполнено</button>
@@ -881,6 +893,8 @@ function recordToRow(r) {
     rate: parseFloat(r.rate) || 20.16,
     notes: r.notes || '',
     done_at: r.doneAt || '',
+    driver: r.driver || null,
+    car: r.car || null,
     created: r.created || new Date().toISOString()
   };
 }
@@ -904,6 +918,8 @@ function rowToRecord(row) {
     rate: row.rate,
     notes: row.notes,
     doneAt: row.done_at,
+    driver: row.driver || '',
+    car: row.car || '',
     created: row.created
   };
 }
@@ -1102,6 +1118,7 @@ function cardHTML(r, archived) {
     if (r.pickup) chips.push(`<span class="chip">📍 ${r.pickup}</span>`);
   }
   chips.push(`<span class="chip">📞 ${r.phone}</span>`);
+  if (r.driver || r.car) chips.push(`<span class="chip">🚗 ${r.driver||'—'} · ${r.car||'—'}</span>`);
 
   const badgeClass = archived?'badge-done':(r.type==='transfer'?'badge-t':'badge-e');
   const badgeText  = archived?'ВЫПОЛНЕНО':(r.type==='transfer'?'ТРАНСФЕР':'ЭКСКУРСИЯ');
@@ -1237,10 +1254,12 @@ function closeModal(e) { if (e.target===document.getElementById('modal-overlay')
 function closeModalDirect() { document.getElementById('modal-overlay').classList.remove('open'); editingId=null; }
 
 // ── DONE / DELETE ──────────────────────────────────────────────────
-async function markDone(id) {
+async function markDone(id, driver, car) {
   const r = records.find(x => x.id === id);
   if (!r) return;
   r.done = true;
+  if (driver) r.driver = driver;
+  if (car) r.car = car;
   r.doneAt = new Date().toISOString();
   save();
   // Wait for Supabase update before allowing sync
@@ -1595,11 +1614,29 @@ async function forceReload() {
 }
 
 // ── CONFIRM DONE ───────────────────────────────────────────────────
+const DRIVERS=['Саша','Рома','Денис','Другой'], CARS=['V-Class','Lincoln','Toyota','Audi','Другое'];
+let pickDriver='', pickCar='';
+function renderPick(elId, list, cur, otherId, setter){
+  const el=document.getElementById(elId);
+  el.innerHTML=list.map(v=>`<button type="button" class="pick-btn ${cur===v?'on':''}" data-v="${v}">${v}</button>`).join('');
+  el.querySelectorAll('button').forEach(b=>b.onclick=()=>{setter(b.dataset.v);renderPick(elId,list,b.dataset.v,otherId,setter);
+    const o=document.getElementById(otherId);o.style.display=(b.dataset.v==='Другой'||b.dataset.v==='Другое')?'block':'none';});
+}
 function confirmDone(id, name) {
+  const r = records.find(x => x.id === id) || {};
   document.getElementById('confirm-name').textContent = name;
+  pickDriver=''; pickCar='';
+  document.getElementById('pick-driver-other').value=''; document.getElementById('pick-car-other').value='';
+  document.getElementById('pick-driver-other').style.display='none'; document.getElementById('pick-car-other').style.display='none';
+  document.getElementById('pick-err').style.display='none';
+  renderPick('pick-driver',DRIVERS,pickDriver,'pick-driver-other',v=>pickDriver=v);
+  renderPick('pick-car',CARS,pickCar,'pick-car-other',v=>pickCar=v);
   document.getElementById('confirm-yes-btn').onclick = function() {
+    let d=pickDriver==='Другой'?document.getElementById('pick-driver-other').value.trim():pickDriver;
+    let c=pickCar==='Другое'?document.getElementById('pick-car-other').value.trim():pickCar;
+    if(!d||!c){document.getElementById('pick-err').style.display='block';return;}
     closeConfirmDirect();
-    markDone(id);
+    markDone(id, d, c);
   };
   document.getElementById('confirm-overlay').classList.add('open');
 }
